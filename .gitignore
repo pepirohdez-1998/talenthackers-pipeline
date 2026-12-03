@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data (keep the folder, ignore its contents)
+data/*
+!data/.gitkeep
+*.parquet
