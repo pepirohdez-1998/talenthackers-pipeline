@@ -1,17 +1,23 @@
-from pathlib import Path
-
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-ARCHIVOS_CSV = [DATA_DIR / "fuente_b.csv", DATA_DIR / "fuente_a.csv"]
+from analysis import cargar_fuentes, limpiar
 
 
-def cargar_fuentes() -> pd.DataFrame:
-    dataframes = [pd.read_csv(archivo) for archivo in ARCHIVOS_CSV]
-    return pd.concat(dataframes, ignore_index=True)
-
-
-def perfiles_por_ciudad(df):
+def perfiles_por_ciudad(df: pd.DataFrame) -> pd.Series:
+    """Cuenta perfiles por ciudad, de más a menos, ignorando mayúsculas y espacios."""
     df_limpio_ciudad = df.copy()
     df_limpio_ciudad["ciudad"] = df_limpio_ciudad["ciudad"].str.strip().str.lower()
     return df_limpio_ciudad["ciudad"].value_counts()
+
+def perfiles_por_skill(df: pd.DataFrame) -> pd.Series:
+    """Cuenta perfiles por skill, de más a menos, ignorando mayúsculas y espacios."""
+    df_limpio_skill = df.copy()
+    habilidades = df_limpio_skill["skills"].str.lower().str.split(";")
+    habilidades_exploded = habilidades.explode().str.strip()
+    return habilidades_exploded.value_counts()
+
+
+if __name__ == "__main__":
+    df = limpiar(cargar_fuentes())
+    print(perfiles_por_ciudad(df))
+    print(perfiles_por_skill(df))
