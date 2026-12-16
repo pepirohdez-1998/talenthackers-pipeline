@@ -55,6 +55,8 @@ pytest
 ## Roadmap
 
 - [ ] **Week 1** – Git, virtual environments, Python (pandas, functions, `pytest`) and SQL basics. Dedup + profile count exercise.
+  - [x] Git, virtual environment, Python and pandas, functions and `pytest` (dedup + profile count exercise merged in PR #1)
+  - [ ] SQL basics (JOIN, HAVING, window functions)
 - [ ] **Week 2** – Local ETL: initial and incremental loads, idempotency, faulty file recovery, logging, retries. Output in Parquet.
 - [ ] **Week 3** – Move to AWS: S3 (raw/curated), Glue catalog, Athena, data quality rules (freshness, duplicates, nulls).
 - [ ] **Next** – Commercial feasibility agent (read-only SQL) with a 20-case evaluation set; architecture diagram and write-up of design decisions.
