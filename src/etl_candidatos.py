@@ -20,21 +20,30 @@ def transform(df):
     df = df.copy()  # trabajamos sobre una copia para no tocar el original
 
     # TODO 1: quita los espacios de la columna nombre
+    df["nombre"] = df["nombre"].str.strip()
     # TODO 2: pon email sin espacios y en minúsculas
+    df["email"] = df["email"].str.strip().str.lower()
     # TODO 3: pon ciudad sin espacios y con la primera en mayúscula
+    df["ciudad"] = df["ciudad"].str.strip().str.capitalize()
 
     antes = len(df)
     # TODO 4: quita las filas que no tienen email
+    df = df.dropna(subset=["email"])
     log.warning("Transform: descartadas %s filas sin email", antes - len(df))
 
     # TODO 5: quita duplicados por email, quedándote con el primero
+    df = df.drop_duplicates(subset="email", keep="first").reset_index(drop=True)
     log.info("Transform: salen %s filas", len(df))
     return df
 
 
 def load(df, ruta_db):
-    with sqlite3.connect(ruta_db) as con:
-        pass  # TODO 6: guarda df en la tabla "candidatos" (pista: df.to_sql)
+    con = sqlite3.connect(ruta_db)
+    try:
+        df.to_sql("candidatos", con, if_exists="replace", index=False)
+        con.commit()
+    finally:
+        con.close()
     log.info("Load: escritas %s filas en %s", len(df), ruta_db)
 
 
