@@ -1,5 +1,6 @@
 import logging
 import sqlite3
+import sys
 import pandas as pd
 
 # Configura el log: hora, nivel y mensaje
@@ -24,7 +25,7 @@ def transform(df):
     # TODO 2: pon email sin espacios y en minúsculas
     df["email"] = df["email"].str.strip().str.lower()
     # TODO 3: pon ciudad sin espacios y con la primera en mayúscula
-    df["ciudad"] = df["ciudad"].str.strip().str.capitalize()
+    df["ciudad"] = df["ciudad"].str.strip().str.title()
 
     antes = len(df)
     # TODO 4: quita las filas que no tienen email
@@ -37,20 +38,26 @@ def transform(df):
     return df
 
 
-def load(df, ruta_db):
+def load_upsert(df, ruta_db):
     con = sqlite3.connect(ruta_db)
     try:
-        df.to_sql("candidatos", con, if_exists="replace", index=False)
+        existe_tabla = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='candidatos'").fetchone()
+        if existe_tabla:
+            for email in df["email"]:
+                con.execute("DELETE FROM candidatos WHERE email = ?", (email,))
+        df.to_sql("candidatos", con, if_exists="append", index=False)
+        filas_en_tabla = con.execute("SELECT COUNT(*) FROM candidatos").fetchone()[0]
         con.commit()
     finally:
         con.close()
-    log.info("Load: escritas %s filas en %s", len(df), ruta_db)
+    log.info("Load: escritas %s filas en %s, la tabla tiene %s filas", len(df), ruta_db, filas_en_tabla)
 
 
 def main():
-    df = extract(RUTA_CSV)
+    ruta = sys.argv[1]
+    df = extract(ruta)
     df = transform(df)
-    load(df, RUTA_DB)
+    load_upsert(df, RUTA_DB)
 
 
 if __name__ == "__main__":
