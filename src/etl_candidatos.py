@@ -1,6 +1,7 @@
 import logging
 import sqlite3
 import sys
+import os
 import pandas as pd
 
 # Configura el log: hora, nivel y mensaje
@@ -9,7 +10,6 @@ log = logging.getLogger(__name__)
 
 RUTA_CSV = "data/raw/candidatos.csv"
 RUTA_DB = "data/warehouse.db"
-
 
 def extract(ruta):
     df = pd.read_csv(ruta)
@@ -26,6 +26,8 @@ def transform(df):
     df["email"] = df["email"].str.strip().str.lower()
     # TODO 3: pon ciudad sin espacios y con la primera en mayúscula
     df["ciudad"] = df["ciudad"].str.strip().str.title()
+    # TODO 6: poner fecha_alta como datetime
+    df["fecha_alta"] = pd.to_datetime(df["fecha_alta"])
 
     antes = len(df)
     # TODO 4: quita las filas que no tienen email
@@ -53,12 +55,22 @@ def load_upsert(df, ruta_db):
     log.info("Load: escritas %s filas en %s, la tabla tiene %s filas", len(df), ruta_db, filas_en_tabla)
 
 
+def load_parquet(df, ruta_base, fecha_carga):
+    carpeta = os.path.join(ruta_base, f"fecha_carga={fecha_carga}")
+    os.makedirs(carpeta, exist_ok=True)
+
+    ruta_fichero = os.path.join(carpeta, "datos.parquet")
+    df.to_parquet(ruta_fichero, index=False)
+    log.info("Load: escritas %s filas en %s", len(df), ruta_fichero)
+
+
 def main():
     ruta = sys.argv[1]
+    fecha_carga = sys.argv[2]
     df = extract(ruta)
     df = transform(df)
     load_upsert(df, RUTA_DB)
-
+    load_parquet(df, "data/lake/candidatos", fecha_carga)
 
 if __name__ == "__main__":
     main()
