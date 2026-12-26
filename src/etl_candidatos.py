@@ -10,6 +10,7 @@ log = logging.getLogger(__name__)
 
 RUTA_CSV = "data/raw/candidatos.csv"
 RUTA_DB = "data/warehouse.db"
+UMBRAL_RECHAZOS = 0.2
 
 def extract(ruta):
     df = pd.read_csv(ruta)
@@ -78,19 +79,40 @@ def validar(df, ruta_rechazados, fecha_carga):
         df_rechazados.to_csv(os.path.join(carpeta, "rechazados.csv"), index=False)
         log.warning("Validar: rechazadas %s filas, guardadas en %s", len(df_rechazados), carpeta)
 
-    # 3) Log de las que pasan y devolver solo las buenas
+    # 3) Si el porcentaje de rechazados supera UMBRAL_RECHAZOS, lanza un ValueError
+    porcentaje = len(df_rechazados) / len(df)         # rechazados entre total. Pista: len(df_rechazados) / len(df)
+    if porcentaje > UMBRAL_RECHAZOS:                   # si el porcentaje supera UMBRAL_RECHAZOS
+        raise ValueError(f"Rechazado el {porcentaje:.0%} de las filas, por encima del umbral del {UMBRAL_RECHAZOS:.0%}")
+
+    # 4) Log de las que pasan y devolver solo las buenas
     log.info("Validar: pasan %s filas", len(df_ok))
     return df_ok
 
 
 def main():
+    # 1) Si no le pasan los 2 datos, explica cómo se usa y sale con error
+    if len(sys.argv) != 3:
+        log.error("Uso: python src/etl_candidatos.py <fichero.csv> <AAAA-MM-DD>")
+        sys.exit(1)
+
     ruta = sys.argv[1]
     fecha_carga = sys.argv[2]
-    df = extract(ruta)
-    df = transform(df)
-    df = validar(df, "data/rechazados", fecha_carga)
-    load_upsert(df, RUTA_DB)
-    load_parquet(df, "data/lake/candidatos", fecha_carga)
+
+    # 2) Intenta todo el ETL; si algo falla, salta al except que toque
+    try:
+        df = extract(ruta)
+        df = transform(df)
+        df = validar(df, "data/rechazados", fecha_carga)
+        load_upsert(df, RUTA_DB)
+        load_parquet(df, "data/lake/candidatos", fecha_carga)
+    except FileNotFoundError:
+        log.error("Fichero no encontrado: %s", ruta)
+        sys.exit(1)
+    except ValueError as error:
+        log.error("Carga parada: %s. No se ha cargado nada.", error)
+        sys.exit(1)
+
+    log.info("ETL terminado sin errores")
 
 if __name__ == "__main__":
     main()
