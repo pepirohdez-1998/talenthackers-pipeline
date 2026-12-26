@@ -63,12 +63,32 @@ def load_parquet(df, ruta_base, fecha_carga):
     df.to_parquet(ruta_fichero, index=False)
     log.info("Load: escritas %s filas en %s", len(df), ruta_fichero)
 
+def validar(df, ruta_rechazados, fecha_carga):
+    email_ok = df["email"].str.contains("@")       # True si el email tiene @
+    fecha_ok = df["fecha_alta"] <= pd.Timestamp.today()  # True si la fecha no es futura
+    filas_ok = email_ok & fecha_ok                 # &  = las dos a la vez
+    df_ok = df[filas_ok]                           # me quedo con las True
+    df_rechazados = df[~filas_ok]                  # ~  = le da la vuelta: las que NO cumplen
+
+    # 2) Si hay rechazados, guárdalos en su carpeta del día y avisa en el log
+    if len(df_rechazados) > 0:
+        carpeta = os.path.join(ruta_rechazados, f"fecha_carga={fecha_carga}")    # igual que en load_parquet, pero con ruta_rechazados
+        os.makedirs(carpeta, exist_ok=True)  # crear la carpeta (igual que en load_parquet)
+        
+        df_rechazados.to_csv(os.path.join(carpeta, "rechazados.csv"), index=False)
+        log.warning("Validar: rechazadas %s filas, guardadas en %s", len(df_rechazados), carpeta)
+
+    # 3) Log de las que pasan y devolver solo las buenas
+    log.info("Validar: pasan %s filas", len(df_ok))
+    return df_ok
+
 
 def main():
     ruta = sys.argv[1]
     fecha_carga = sys.argv[2]
     df = extract(ruta)
     df = transform(df)
+    df = validar(df, "data/rechazados", fecha_carga)
     load_upsert(df, RUTA_DB)
     load_parquet(df, "data/lake/candidatos", fecha_carga)
 
