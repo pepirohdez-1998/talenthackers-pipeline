@@ -25,7 +25,7 @@ def transform(df):
     df["nombre"] = df["nombre"].str.strip()
     # TODO 2: pon email sin espacios y en minúsculas
     df["email"] = df["email"].str.strip().str.lower()
-    # TODO 3: pon ciudad sin espacios y con la primera en mayúscula
+    # TODO 3: pon ciudad sin espacios y con la primera en mayúscula de cada palabra
     df["ciudad"] = df["ciudad"].str.strip().str.title()
     # TODO 6: poner fecha_alta como datetime
     df["fecha_alta"] = pd.to_datetime(df["fecha_alta"])
@@ -41,18 +41,33 @@ def transform(df):
     return df
 
 
-def load_upsert(df, ruta_db):
+def load_upsert(df, ruta_db, fecha_carga):
+    df = df.copy()
+    df["fecha_carga"] = fecha_carga
     con = sqlite3.connect(ruta_db)
     try:
         existe_tabla = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='candidatos'").fetchone()
+        antiguos = []
         if existe_tabla:
-            for email in df["email"]:
-                con.execute("DELETE FROM candidatos WHERE email = ?", (email,))
+            for email in df["email"].dropna().unique():
+                fila = con.execute(
+                    "SELECT MAX(fecha_carga) FROM candidatos WHERE email = ?",
+                    (email,),
+                ).fetchone()
+                fecha_existente = fila[0]
+                if fecha_existente is not None and pd.Timestamp(fecha_existente) > pd.Timestamp(fecha_carga):
+                    antiguos.append(email)
+                else:
+                    con.execute("DELETE FROM candidatos WHERE email = ?", (email,))
+        if antiguos:
+            df = df[~df["email"].isin(antiguos)]
         df.to_sql("candidatos", con, if_exists="append", index=False)
         filas_en_tabla = con.execute("SELECT COUNT(*) FROM candidatos").fetchone()[0]
         con.commit()
     finally:
         con.close()
+    if antiguos:
+        log.info("Load: ignorados %s registros con una fecha de carga más antigua", len(antiguos))
     log.info("Load: escritas %s filas en %s, la tabla tiene %s filas", len(df), ruta_db, filas_en_tabla)
 
 
@@ -103,7 +118,7 @@ def main():
         df = extract(ruta)
         df = transform(df)
         df = validar(df, "data/rechazados", fecha_carga)
-        load_upsert(df, RUTA_DB)
+        load_upsert(df, RUTA_DB, fecha_carga)
         load_parquet(df, "data/lake/candidatos", fecha_carga)
     except FileNotFoundError:
         log.error("Fichero no encontrado: %s", ruta)
