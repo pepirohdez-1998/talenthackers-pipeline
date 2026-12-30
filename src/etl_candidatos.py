@@ -4,9 +4,9 @@ import sys
 import os
 import pandas as pd
 import boto3
+import time
 from boto3.exceptions import Boto3Error
-from botocore.exceptions import BotoCoreError
-
+from botocore.exceptions import BotoCoreError, ClientError
 # Configura el log: hora, nivel y mensaje
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
@@ -84,10 +84,36 @@ def load_parquet(df, ruta_base, fecha_carga):
     log.info("Load: escritas %s filas en %s", len(df), ruta_fichero)
     return ruta_fichero
 
+
 def subir_a_s3(ruta_local, bucket, clave):
     s3 = boto3.client("s3")
     s3.upload_file(ruta_local, bucket, clave)   # qué fichero, a qué bucket, con qué clave
     log.info("S3: subido s3://%s/%s", bucket, clave)
+
+def registrar_particion(bucket, fecha_carga):
+    athena = boto3.client("athena")
+    sql = f"ALTER TABLE candidatos ADD IF NOT EXISTS PARTITION (fecha_carga='{fecha_carga}')"
+
+    # 1) Envía la consulta. Athena responde con un número de ticket, no con el resultado
+    respuesta = athena.start_query_execution(
+        QueryString=sql,
+        QueryExecutionContext={"Database": "talenthackers"},
+        ResultConfiguration={"OutputLocation": f"s3://{bucket}/athena-resultados/"},
+    )
+    id_consulta = respuesta["QueryExecutionId"]
+
+    # 2) Pregunta cada segundo hasta que termine
+    estado = "QUEUED"
+    while estado in ("QUEUED", "RUNNING"):
+        time.sleep(1)
+        info = athena.get_query_execution(QueryExecutionId=id_consulta)
+        estado = info["QueryExecution"]["Status"]["State"]
+
+    # 3) Si no ha ido bien, lanza un error
+    if estado != "SUCCEEDED":
+        raise RuntimeError(f"Athena no ha registrado la partición {fecha_carga}: {estado}")
+    log.info("Glue: registrada la partición %s", fecha_carga)
+
 
 def validar(df, ruta_rechazados, fecha_carga):
     email_ok = df["email"].str.contains("@")       # True si el email tiene @
@@ -131,15 +157,17 @@ def main():
         load_upsert(df, RUTA_DB, fecha_carga)
         ruta_parquet = load_parquet(df, "data/lake/candidatos", fecha_carga)
         subir_a_s3(ruta_parquet, BUCKET, f"candidatos/fecha_carga={fecha_carga}/datos.parquet")
+        registrar_particion(BUCKET, fecha_carga)
     except FileNotFoundError:
         log.error("Fichero no encontrado: %s", ruta)
         sys.exit(1)
     except ValueError as error:
         log.error("Carga parada: %s. No se ha cargado nada.", error)
         sys.exit(1)
-    except (Boto3Error, BotoCoreError) as error:
-        log.error("Error al subir a S3: %s", error)
+    except (Boto3Error, BotoCoreError, ClientError, RuntimeError) as error:
+        log.error("Error al subir a AWS: %s", error)
         sys.exit(1)
+        
 
     log.info("ETL terminado sin errores")
 
