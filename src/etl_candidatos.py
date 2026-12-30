@@ -3,6 +3,9 @@ import sqlite3
 import sys
 import os
 import pandas as pd
+import boto3
+from boto3.exceptions import Boto3Error
+from botocore.exceptions import BotoCoreError
 
 # Configura el log: hora, nivel y mensaje
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -11,6 +14,7 @@ log = logging.getLogger(__name__)
 RUTA_CSV = "data/raw/candidatos.csv"
 RUTA_DB = "data/warehouse.db"
 UMBRAL_RECHAZOS = 0.2
+BUCKET = "th-datalake-325467"
 
 def extract(ruta):
     df = pd.read_csv(ruta)
@@ -78,6 +82,12 @@ def load_parquet(df, ruta_base, fecha_carga):
     ruta_fichero = os.path.join(carpeta, "datos.parquet")
     df.to_parquet(ruta_fichero, index=False)
     log.info("Load: escritas %s filas en %s", len(df), ruta_fichero)
+    return ruta_fichero
+
+def subir_a_s3(ruta_local, bucket, clave):
+    s3 = boto3.client("s3")
+    s3.upload_file(ruta_local, bucket, clave)   # qué fichero, a qué bucket, con qué clave
+    log.info("S3: subido s3://%s/%s", bucket, clave)
 
 def validar(df, ruta_rechazados, fecha_carga):
     email_ok = df["email"].str.contains("@")       # True si el email tiene @
@@ -119,12 +129,16 @@ def main():
         df = transform(df)
         df = validar(df, "data/rechazados", fecha_carga)
         load_upsert(df, RUTA_DB, fecha_carga)
-        load_parquet(df, "data/lake/candidatos", fecha_carga)
+        ruta_parquet = load_parquet(df, "data/lake/candidatos", fecha_carga)
+        subir_a_s3(ruta_parquet, BUCKET, f"candidatos/fecha_carga={fecha_carga}/datos.parquet")
     except FileNotFoundError:
         log.error("Fichero no encontrado: %s", ruta)
         sys.exit(1)
     except ValueError as error:
         log.error("Carga parada: %s. No se ha cargado nada.", error)
+        sys.exit(1)
+    except (Boto3Error, BotoCoreError) as error:
+        log.error("Error al subir a S3: %s", error)
         sys.exit(1)
 
     log.info("ETL terminado sin errores")
